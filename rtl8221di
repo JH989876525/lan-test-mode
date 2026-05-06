@@ -1,0 +1,216 @@
+#!/bin/bash -e
+
+PORT=$1
+ADDR=$2
+SPEED=$3
+MODE=$4
+TONE=$5
+CHANNEL=$6
+
+MDIO="/usr/sbin/mdio"
+SLEEP_TIME=0.3
+
+function usage() {
+    echo "Usage: $0 <port> <addr> <speed> <mode> <tone> <channel>"
+    echo "    First 4 arguments are required."
+    echo ""
+    if [ -z "$PORT" ]; then
+        echo "Avalible ports:"
+        $MDIO | grep -v fixed
+        echo ""
+    else
+        echo "Avalible addresses on $PORT:"
+        $MDIO $PORT
+        echo ""
+    fi
+    exit 1
+}
+
+function check_args() {
+    if [ ! -x "$MDIO" ]; then
+        echo "Info: mdio utility not found or not executable"
+        
+        if ! command -v mdio &> /dev/null; then
+            echo "Error: Install mdio utility from: https://github.com/wkz/mdio-tools"
+            exit 1
+        else
+            MDIO=$(command -v mdio)
+            echo "Info: Found mdio at $MDIO, proceeding..."
+        fi
+    fi
+
+    if [ -z "$MODE" ]; then
+        usage
+    fi
+
+    if [[ ! "$ADDR" =~ ^[0-9]+$ ]] || [ "$ADDR" -lt 0 ] || [ "$ADDR" -gt 31 ]; then
+        echo "Error: Invalid ADDR '$ADDR'. ADDR must be an integer between 0 and 31."
+        exit 1
+    fi
+
+    if [ "$EUID" -ne 0 ]; then
+        echo "Error: Please run as root (use sudo)."
+        exit 1
+    fi
+}
+
+function setup_test_mode_c45(){
+    echo "Info: C45 Mode $MODE reset 0x0000"
+    $MDIO $PORT mmd $ADDR:1 0x0084 0x0000
+    sleep $SLEEP_TIME
+
+    echo "Info: C45 Mode $MODE selected"
+    case "$MODE" in
+    1)
+        $MDIO $PORT mmd $ADDR:1 0x0084 0x2000
+        ;;
+    2)
+        $MDIO $PORT mmd $ADDR:1 0x0084 0x4000
+        ;;
+    3)
+        $MDIO $PORT mmd $ADDR:1 0x0084 0x6000
+        ;;
+    4)
+        realtek_channel_select
+        echo "Info: C45 Tone $TONE selected"
+        case "$TONE" in
+            1)
+                $MDIO $PORT mmd $ADDR:1 0x0084 0x8400
+                ;;
+            2)
+                $MDIO $PORT mmd $ADDR:1 0x0084 0x8800
+                ;;
+            3)
+                $MDIO $PORT mmd $ADDR:1 0x0084 0x9000
+                ;;
+            4)
+                $MDIO $PORT mmd $ADDR:1 0x0084 0x9400
+                ;;
+            5)
+                $MDIO $PORT mmd $ADDR:1 0x0084 0x9800
+                ;;
+            *)
+                echo "Error: Invalid tone: $TONE (expect 1~5)"
+                exit 1
+                ;;
+        esac
+        ;;
+    5)
+        $MDIO $PORT mmd $ADDR:1 0x0084 0xA000
+        ;;
+    6)
+        $MDIO $PORT mmd $ADDR:1 0x0084 0xC000
+        ;;
+    *)
+        echo "Error: Invalid C45 mode: $MODE (expect 1~6)"
+        exit 1
+        ;;
+    esac
+    echo "Info: $MDIO $PORT mmd $ADDR:1 0x0084"
+    $MDIO $PORT mmd $ADDR:1 0x0084
+    sleep $SLEEP_TIME
+}
+
+function setup_test_mode_c22(){
+    echo "Info: C22 Mode $MODE selected"
+    case "$MODE" in
+    1)
+        $MDIO $PORT mmd $ADDR:31 0xa412 0x2000/0x1FFF
+        ;;
+    2)
+        $MDIO $PORT mmd $ADDR:31 0xa412 0x4000/0x1FFF
+        ;;
+    3)
+        $MDIO $PORT mmd $ADDR:31 0xa412 0x6000/0x1FFF
+        ;;
+    4)
+        $MDIO $PORT mmd $ADDR:31 0xa412 0x8000/0x1FFF
+        ;;
+    *)
+        echo "Error: Invalid C22 mode: $MODE (expect 1~4)"
+        exit 1
+        ;;
+    esac
+    echo "Info: $MDIO $PORT mmd $ADDR:31 0xa412"
+    $MDIO $PORT mmd $ADDR:31 0xa412
+    sleep $SLEEP_TIME
+}
+
+function setup_speed() {
+    case "$SPEED" in
+    10g)
+        $MDIO $PORT mmd $ADDR:1 0xC412 0x0000
+        ;;
+    5g)
+        $MDIO $PORT mmd $ADDR:1 0xC412 0x4000
+        ;;
+    2.5g)
+        $MDIO $PORT mmd $ADDR:1 0xC412 0x8000
+        ;;
+    1g|1000m)
+        $MDIO $PORT mmd $ADDR:7 0x0000 0x1000/0xEFFF
+        $MDIO $PORT mmd $ADDR:1 0x0000 0x8000/0x7FFF
+        ;;
+    100m)
+        $MDIO $PORT mmd $ADDR:7 0x0000 0x0000/0xEFFF
+        $MDIO $PORT mmd $ADDR:1 0x0000 0x2000/0x0000
+        ;;
+    *)
+        echo "Error: Invalid speed: $SPEED (expect: 5g 2.5g 1g 1000m 100m)"
+        exit 1
+        ;;
+    esac
+    sleep $SLEEP_TIME
+    case "$SPEED" in
+    10g|5g|2.5g)
+        echo "Info: $MDIO $PORT mmd $ADDR:1 0xC412"
+        $MDIO $PORT mmd $ADDR:1 0xC412
+        sleep $SLEEP_TIME
+        setup_test_mode_c45
+        ;;
+    1g|1000m|100m)
+        echo "Info: $MDIO $PORT mmd $ADDR:7 0x0000"
+        $MDIO $PORT mmd $ADDR:7 0x0000
+        echo "Info: $MDIO $PORT mmd $ADDR:1 0x0000"
+        $MDIO $PORT mmd $ADDR:1 0x0000
+        sleep $SLEEP_TIME
+        setup_test_mode_c22
+        ;;
+    esac
+}
+
+function realtek_initial() {
+    $MDIO $PORT mmd $ADDR:1  0x0000 0xA058
+    sleep $SLEEP_TIME
+}
+
+function realtek_channel_select() {
+    echo "Info: realtek channel $CHANNEL selected"
+    case "$CHANNEL" in
+    A|a)
+        $MDIO $PORT mmd $ADDR:31 0xA444 0x0000
+        ;;
+    B|b)
+        $MDIO $PORT mmd $ADDR:31 0xA444 0x0010
+        ;;
+    C|c)
+        $MDIO $PORT mmd $ADDR:31 0xA444 0x0020
+        ;;
+    D|d)
+        $MDIO $PORT mmd $ADDR:31 0xA444 0x0030
+        ;;
+    *)
+        echo "Error: Invalid channel: $CHANNEL (expect A~D)"
+        exit 1
+        ;;
+    esac   
+    echo "Info: $MDIO $PORT mmd $ADDR:31 0xA444"
+    $MDIO $PORT mmd $ADDR:31 0xA444
+    sleep $SLEEP_TIME
+}
+
+check_args
+
+realtek_initial
+
+setup_speed

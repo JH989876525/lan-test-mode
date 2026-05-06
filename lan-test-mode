@@ -7,6 +7,7 @@ MODE=$4
 TONE=$5
 
 MDIO="/usr/sbin/mdio"
+SLEEP_TIME=0.3
 
 function usage() {
     echo "Usage: $0 <port> <addr> <speed> <mode> <tone>"
@@ -52,13 +53,11 @@ function check_args() {
     fi
 }
 
-function initial_c45() {
-    $MDIO $PORT mmd $ADDR:31 0xA412 0x0000/0x1FFF
-    $MDIO $PORT mmd $ADDR:7  0x0000 0x0000/0xEFFF
-    $MDIO $PORT mmd $ADDR:1  0x0000 0x2000/0x0000
-}
-
 function setup_test_mode_c45(){
+    echo "Info: C45 Mode $MODE reset 0x0000"
+    $MDIO $PORT mmd $ADDR:1 0x0084 0x0000
+    sleep $SLEEP_TIME
+
     echo "Info: C45 Mode $MODE selected"
     case "$MODE" in
     1)
@@ -85,8 +84,11 @@ function setup_test_mode_c45(){
             4)
                 $MDIO $PORT mmd $ADDR:1 0x0084 0x9400
                 ;;
+            5)
+                $MDIO $PORT mmd $ADDR:1 0x0084 0x9800
+                ;;
             *)
-                echo "Error: Invalid tone: $TONE (expect 1~4)"
+                echo "Error: Invalid tone: $TONE (expect 1~5)"
                 exit 1
                 ;;
         esac
@@ -104,6 +106,7 @@ function setup_test_mode_c45(){
     esac
     echo "Info: $MDIO $PORT mmd $ADDR:1 0x0084"
     $MDIO $PORT mmd $ADDR:1 0x0084
+    sleep $SLEEP_TIME
 }
 
 function setup_test_mode_c22(){
@@ -128,6 +131,7 @@ function setup_test_mode_c22(){
     esac
     echo "Info: $MDIO $PORT mmd $ADDR:31 0xa412"
     $MDIO $PORT mmd $ADDR:31 0xa412
+    sleep $SLEEP_TIME
 }
 
 function setup_speed() {
@@ -154,10 +158,12 @@ function setup_speed() {
         exit 1
         ;;
     esac
+    sleep $SLEEP_TIME
     case "$SPEED" in
     10g|5g|2.5g)
         echo "Info: $MDIO $PORT mmd $ADDR:1 0xC412"
         $MDIO $PORT mmd $ADDR:1 0xC412
+        sleep $SLEEP_TIME
         setup_test_mode_c45
         ;;
     1g|1000m|100m)
@@ -165,6 +171,7 @@ function setup_speed() {
         $MDIO $PORT mmd $ADDR:7 0x0000
         echo "Info: $MDIO $PORT mmd $ADDR:1 0x0000"
         $MDIO $PORT mmd $ADDR:1 0x0000
+        sleep $SLEEP_TIME
         setup_test_mode_c22
         ;;
     esac
